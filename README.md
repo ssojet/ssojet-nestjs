@@ -1,0 +1,212 @@
+# @ssojet/nestjs
+
+Official [SSOJet](https://ssojet.com) module for [NestJS](https://nestjs.com). Add enterprise SSO (SAML and OIDC through your customers' identity providers) to a NestJS app: login routes, encrypted sessions, a guard, and decorators.
+
+- Works with **NestJS 10, 11 and 12**, on **Express** and **Fastify**
+- Sessions live in an encrypted, `httpOnly` cookie. No database, no token in the browser
+- Authorization Code flow with PKCE, `state` and `nonce`, ID tokens verified against SSOJet's keys
+- `GET /auth/session` for browser apps such as [`@ssojet/react`](https://github.com/ssojet/ssojet-react)
+
+## Install
+
+```bash
+npm install @ssojet/nestjs
+```
+
+## Configure
+
+In the SSOJet dashboard, add the redirect URI `APP_BASE_URL` + `/auth/callback` to your application (for example `http://localhost:3000/auth/callback`). Then set:
+
+```bash
+SSOJET_DOMAIN=your-project.auth.ssojet.com
+SSOJET_CLIENT_ID=your-client-id
+SSOJET_CLIENT_SECRET=your-client-secret
+APP_BASE_URL=http://localhost:3000
+# 32+ random characters: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+SSOJET_SESSION_ENCRYPTION_KEY=
+```
+
+A missing or weak setting stops the app at startup, with the variable named.
+
+## Quick start
+
+```ts
+// app.module.ts
+import { Module } from '@nestjs/common'
+import { SSOJetModule } from '@ssojet/nestjs'
+import { ProfileController } from './profile.controller'
+
+@Module({
+  imports: [SSOJetModule.forRoot()],
+  controllers: [ProfileController],
+})
+export class AppModule {}
+```
+
+```ts
+// profile.controller.ts
+import { Controller, Get, UseGuards } from '@nestjs/common'
+import { CurrentUser, SSOJetAuthGuard, type UserClaims } from '@ssojet/nestjs'
+
+@Controller('profile')
+@UseGuards(SSOJetAuthGuard)
+export class ProfileController {
+  @Get()
+  me(@CurrentUser() user: UserClaims) {
+    return { id: user.sub, email: user.email }
+  }
+}
+```
+
+That's it. The module serves:
+
+| Route | Does |
+|---|---|
+| `GET /auth/login` | Starts login. Optional `returnTo` (a path on your app), `connection_id`, `login_hint` |
+| `GET /auth/callback` | Finishes login, sets the session cookie, returns to `returnTo` |
+| `GET /auth/logout` | Ends the session. Optional `returnTo` |
+| `GET /auth/session` | `{ isAuthenticated, user, expiresAt }` for browser apps. Never a token |
+
+### Send users to their company's identity provider
+
+```
+/auth/login?login_hint=ada@acme.com     routed by the email domain
+/auth/login?connection_id=conn_123      straight to one connection
+```
+
+## Protecting routes
+
+`SSOJetAuthGuard` lets signed-in users through. Otherwise:
+
+- a browser page request (`GET` with `Accept: text/html`) is redirected to `/auth/login` and back;
+- anything else gets `401`.
+
+### Protect everything by default
+
+```ts
+SSOJetModule.forRoot({ globalGuard: true })
+```
+
+Then open individual routes with `@Public()`:
+
+```ts
+@Public()
+@Get('health')
+health() { return 'ok' }
+```
+
+On a `@Public()` route `@CurrentUser()` is still filled in when someone is signed in, and `null` otherwise.
+
+### Require claims
+
+```ts
+@UseGuards(SSOJetAuthGuard)
+@ClaimEquals('tenant_id', 'acme')        // claim must equal the value
+@ClaimIncludes('roles', 'admin')         // array (or space-separated) claim must contain all values
+@Get('admin')
+admin() {}
+```
+
+A signed-in user who fails a rule gets `403`. Rules on the controller and on the method must all pass.
+
+### The current user
+
+```ts
+me(@CurrentUser() user: UserClaims) {}         // all verified ID-token claims
+me(@CurrentUser('email') email: string) {}     // one claim
+```
+
+## Calling your APIs with the access token
+
+```ts
+import { Req, Res } from '@nestjs/common'
+import { SSOJetService } from '@ssojet/nestjs'
+
+constructor(private readonly ssojet: SSOJetService) {}
+
+@UseGuards(SSOJetAuthGuard)
+@Get('orders')
+async orders(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  const token = await this.ssojet.getAccessToken(req, res)
+  // call your API with `Authorization: Bearer ${token}`
+}
+```
+
+The token is refreshed when it is about to expire, and the session cookie is rewritten on `res`. If it can no longer be refreshed, `getAccessToken` throws `401`.
+
+## Async configuration
+
+```ts
+import { ConfigModule, ConfigService } from '@nestjs/config'
+
+SSOJetModule.forRootAsync({
+  imports: [ConfigModule],
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => ({
+    domain: config.getOrThrow('SSOJET_DOMAIN'),
+    clientId: config.getOrThrow('SSOJET_CLIENT_ID'),
+    clientSecret: config.getOrThrow('SSOJET_CLIENT_SECRET'),
+    appBaseUrl: config.getOrThrow('APP_BASE_URL'),
+    sessionSecrets: [config.getOrThrow('SSOJET_SESSION_ENCRYPTION_KEY')],
+  }),
+})
+```
+
+## Options
+
+| Option | Env variable | Default |
+|---|---|---|
+| `domain` | `SSOJET_DOMAIN` | required |
+| `clientId` | `SSOJET_CLIENT_ID` | required |
+| `clientSecret` | `SSOJET_CLIENT_SECRET` | required |
+| `appBaseUrl` | `APP_BASE_URL` | required |
+| `sessionSecrets` | `SSOJET_SESSION_ENCRYPTION_KEY` | required. Several keys rotate: the first encrypts, all decrypt |
+| `scope` | | `openid profile email offline_access` |
+| `authorizationParams` | | added to every login |
+| `sessionTtlSec` | | `86400` |
+| `clockToleranceSec` | | `60` |
+| `globalGuard` | | `false` |
+| `env` | | `process.env` |
+
+## Global prefix
+
+The redirect URI is always `APP_BASE_URL` + `/auth/callback`. If you use `setGlobalPrefix`, exclude the auth routes from it:
+
+```ts
+app.setGlobalPrefix('api', {
+  exclude: ['auth/login', 'auth/callback', 'auth/logout', 'auth/session'],
+})
+```
+
+The module logs a warning at startup if you forget.
+
+## With a browser app
+
+`/auth/session` is what [`@ssojet/react`](https://github.com/ssojet/ssojet-react) reads. Serve the browser app from the same origin (or proxy `/auth` to NestJS). If the browser app is on another origin, allow only that origin, with credentials:
+
+```ts
+app.enableCors({ origin: 'https://app.example.com', credentials: true })
+```
+
+Never use `origin: true` or `'*'` with credentials: any website could then read who is signed in.
+
+## Security
+
+- **Tokens never reach the browser.** Access, refresh and ID tokens are encrypted (AES-GCM) inside an `httpOnly`, `SameSite=Lax` cookie, `Secure` when `APP_BASE_URL` is https. Large sessions are split across several cookies.
+- **Login CSRF and replay are refused.** The callback requires the `state` and the transaction cookie set at login; each authorization code works once.
+- **No open redirects.** `returnTo` must be a path on your app; anything else lands on `/`.
+- **Identity-provider error text is never echoed** back to the browser.
+- **A tampered, expired or other-key cookie** is treated as signed out.
+- Outside HTTP (WebSockets, microservices) `SSOJetAuthGuard` refuses, since there is no cookie to check.
+
+Found a vulnerability? Report it privately from this repository's **Security** tab ("Report a vulnerability") rather than opening an issue.
+
+## Related
+
+- [`@ssojet/server-js`](https://github.com/ssojet/ssojet-server-js): the framework-free core this module uses
+- [`@ssojet/hono`](https://github.com/ssojet/ssojet-hono): the same for Hono
+- [`@ssojet/react`](https://github.com/ssojet/ssojet-react): React hooks and components
+
+## License
+
+MIT
