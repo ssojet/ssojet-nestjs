@@ -134,6 +134,44 @@ async orders(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
 
 The token is refreshed when it is about to expire, and the session cookie is rewritten on `res`. If it can no longer be refreshed, `getAccessToken` throws `401`.
 
+## Organizations, members and invitations
+
+Set the credentials of a machine-to-machine application from the SSOJet dashboard:
+
+```bash
+SSOJET_MANAGEMENT_CLIENT_ID=
+SSOJET_MANAGEMENT_CLIENT_SECRET=
+```
+
+Then inject `SSOJetManagement` (from `@ssojet/server-js`) and protect each route with `SSOJetTenantAdminGuard`. The guard lets a request through only when the signed-in user is an active owner or admin of the organization in the `:tenantId` route parameter. It checks this live with the Management API, never from token claims. It answers 401 when signed out, 400 for a malformed ID, 403 otherwise, and 503 if SSOJet cannot be reached; it never fails open.
+
+```ts
+import { Body, Controller, Get, Inject, Param, Post, UseGuards } from '@nestjs/common'
+import { CurrentUser, SSOJetManagement, SSOJetTenantAdminGuard, type UserClaims } from '@ssojet/nestjs'
+
+@Controller('api/orgs/:tenantId')
+@UseGuards(SSOJetTenantAdminGuard)
+export class TeamController {
+  constructor(@Inject(SSOJetManagement) private readonly management: SSOJetManagement) {}
+
+  @Get('members')
+  members(@Param('tenantId') tenantId: string) {
+    return this.management.listMembers(tenantId)
+  }
+
+  @Post('invitations')
+  invite(@Param('tenantId') tenantId: string, @Body() body: { email: string; roleId: string }, @CurrentUser() user: UserClaims) {
+    return this.management.inviteMember(tenantId, {
+      invitee: { email: body.email },
+      inviter: { email: String(user.email) },
+      roleIds: [body.roleId],
+    })
+  }
+}
+```
+
+The management token stays on the server. Do not return `invitationUrl` to the browser: it is the invitee's secret link. The full client is described in [`@ssojet/server-js`](https://github.com/ssojet/ssojet-server-js#management-api-organizations-members-and-invitations).
+
 ## Async configuration
 
 ```ts

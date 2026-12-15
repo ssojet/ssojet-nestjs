@@ -11,12 +11,14 @@ import {
   RequestMethod,
 } from '@nestjs/common'
 import { APP_GUARD, ApplicationConfig } from '@nestjs/core'
-import { SSOJetClient } from '@ssojet/server-js'
+import { SSOJetClient, SSOJetManagement } from '@ssojet/server-js'
 import { resolveConfigInput } from './config.js'
 import { AUTH_PATHS, CALLBACK_PATH, SSOJET_CLIENT, SSOJET_MODULE_OPTIONS } from './constants.js'
+import { managementProvider } from './management.js'
 import { SSOJetRoutesMiddleware } from './routes.middleware.js'
 import { SSOJetAuthGuard } from './ssojet.guard.js'
 import { SSOJetService } from './ssojet.service.js'
+import { SSOJetTenantAdminGuard } from './tenant-admin.guard.js'
 import type { SSOJetModuleAsyncOptions, SSOJetModuleOptions } from './types.js'
 
 const clientProvider: Provider = {
@@ -28,12 +30,25 @@ const clientProvider: Provider = {
 }
 
 function providers(globalGuard: boolean | undefined): Provider[] {
-  const list: Provider[] = [clientProvider, SSOJetService, SSOJetAuthGuard, SSOJetRoutesMiddleware]
+  const list: Provider[] = [
+    clientProvider,
+    managementProvider,
+    SSOJetService,
+    SSOJetAuthGuard,
+    SSOJetTenantAdminGuard,
+    SSOJetRoutesMiddleware,
+  ]
   if (globalGuard) list.push({ provide: APP_GUARD, useExisting: SSOJetAuthGuard })
   return list
 }
 
-const exported = [SSOJetService, SSOJetAuthGuard, SSOJET_CLIENT]
+const exported = [
+  SSOJetService,
+  SSOJetAuthGuard,
+  SSOJetTenantAdminGuard,
+  SSOJetManagement,
+  SSOJET_CLIENT,
+]
 
 @Module({})
 export class SSOJetModule implements NestModule, OnApplicationBootstrap {

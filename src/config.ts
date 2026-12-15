@@ -1,4 +1,4 @@
-import { ConfigError, type SSOJetConfigInput } from '@ssojet/server-js'
+import { ConfigError, type ManagementConfigInput, type SSOJetConfigInput } from '@ssojet/server-js'
 import type { SSOJetModuleOptions } from './types.js'
 
 type Env = Record<string, string | undefined>
@@ -42,4 +42,24 @@ export function resolveConfigInput(options: SSOJetModuleOptions, env: Env): SSOJ
       : {}),
     ...(options.sessionTtlSec !== undefined ? { sessionTtlSec: options.sessionTtlSec } : {}),
   }
+}
+
+/**
+ * Management API credentials from options or the environment, or undefined
+ * when none are set. Half a configuration fails at startup.
+ */
+export function resolveManagementInput(
+  options: SSOJetModuleOptions,
+  env: Env,
+): ManagementConfigInput | undefined {
+  const clientId = options.management?.clientId ?? env.SSOJET_MANAGEMENT_CLIENT_ID
+  const clientSecret = options.management?.clientSecret ?? env.SSOJET_MANAGEMENT_CLIENT_SECRET
+  const apiUrl = options.management?.apiUrl ?? env.SSOJET_MANAGEMENT_API_URL
+  if (!clientId && !clientSecret) return undefined
+  if (!clientId || !clientSecret) {
+    throw new ConfigError(
+      `Incomplete SSOJet Management API configuration: set both SSOJET_MANAGEMENT_CLIENT_ID and SSOJET_MANAGEMENT_CLIENT_SECRET, or neither.`,
+    )
+  }
+  return { clientId, clientSecret, ...(apiUrl ? { apiUrl } : {}) }
 }

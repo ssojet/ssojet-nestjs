@@ -26,6 +26,14 @@ export interface SSOJetModuleOptions {
    * signed-in user unless it is marked `@Public()`. Default `false`.
    */
   globalGuard?: boolean
+  /**
+   * Management API credentials (a machine-to-machine application), for
+   * organizations, members and invitations through `SSOJetManagement`.
+   * Read from `SSOJET_MANAGEMENT_CLIENT_ID`, `SSOJET_MANAGEMENT_CLIENT_SECRET`
+   * and optionally `SSOJET_MANAGEMENT_API_URL`. Optional: without them,
+   * injecting `SSOJetManagement` still works but every call throws.
+   */
+  management?: { clientId?: string; clientSecret?: string; apiUrl?: string }
   /** Where unset fields are read from. Default `process.env`. */
   env?: Record<string, string | undefined>
 }

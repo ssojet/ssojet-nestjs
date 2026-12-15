@@ -4,6 +4,7 @@ import {
   type INestApplication,
   Inject,
   Module,
+  Param,
   Req,
   Res,
   UseGuards,
@@ -17,9 +18,11 @@ import {
   CurrentUser,
   Public,
   SSOJetAuthGuard,
+  SSOJetManagement,
   SSOJetModule,
   type SSOJetModuleOptions,
   SSOJetService,
+  SSOJetTenantAdminGuard,
 } from '../../src/index.js'
 import { CLIENT_ID, CLIENT_SECRET, IDP_DOMAIN, type MockIdp } from './idp.js'
 
@@ -107,6 +110,17 @@ class GlobalController {
   }
 }
 
+@Controller('orgs')
+class OrgController {
+  constructor(@Inject(SSOJetManagement) private readonly management: SSOJetManagement) {}
+
+  @UseGuards(SSOJetTenantAdminGuard)
+  @Get(':tenantId/members')
+  async members(@Param('tenantId') tenantId: string) {
+    return (await this.management.listMembers(tenantId)).map((m) => m.email)
+  }
+}
+
 export type Adapter = 'express' | 'fastify'
 
 export async function createApp(
@@ -116,7 +130,7 @@ export async function createApp(
 ): Promise<INestApplication> {
   @Module({
     imports: [SSOJetModule.forRoot({ ...baseOptions, ...options })],
-    controllers: [TestController, GlobalController],
+    controllers: [TestController, GlobalController, OrgController],
   })
   class AppModule {}
 
