@@ -69,7 +69,7 @@ export async function installMockIdp(): Promise<MockIdp> {
       .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
       .setIssuer(ISSUER)
       .setAudience(CLIENT_ID)
-      .setSubject(USER.sub)
+      .setSubject(String(idp.extraClaims.sub ?? USER.sub))
       .setIssuedAt(now)
       .setExpirationTime(now + 3600)
       .sign(privateKey)
