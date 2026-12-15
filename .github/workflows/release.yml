@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     branches: [main]
+  # Publishes the version on main again, e.g. when a release's publish job failed.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,7 +30,7 @@ jobs:
   publish:
     name: Publish to npm (provenance)
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,6 +55,9 @@ jobs:
       - run: pnpm check:cjs
       - run: pnpm check:esm
       - run: pnpm check:package
-      # No NPM_TOKEN: npm authenticates with the GitHub OIDC token.
-      # publishConfig.provenance=true makes npm attach the provenance statement.
+      # npm tries the GitHub OIDC token (trusted publishing) first. NPM_TOKEN is
+      # only for a package's first version, before trusted publishing can be set
+      # up; delete the secret afterwards. provenance=true attaches provenance.
       - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
