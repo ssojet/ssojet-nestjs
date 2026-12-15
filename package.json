@@ -1,6 +1,6 @@
 {
   "name": "@ssojet/nestjs",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Official SSOJet module for NestJS: enterprise SSO (SAML, OIDC) login, sessions, guards and decorators for Express and Fastify apps.",
   "keywords": [
     "nestjs",
