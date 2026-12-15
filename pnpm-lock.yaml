@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@ssojet/server-js':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.3.0
+        version: 0.3.0
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 0.18.5
@@ -676,8 +676,8 @@ packages:
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
     engines: {node: '>=10'}
 
-  '@ssojet/server-js@0.2.0':
-    resolution: {integrity: sha512-/9kcCn9t0YXtfgYUe+LsSr8uAl73lVU9q+I8cM6TYE+J8aibijE0bb02T4AjuYhVtyRwxXh0G7JQTszTtUUuWA==}
+  '@ssojet/server-js@0.3.0':
+    resolution: {integrity: sha512-s6SzlZzI7nPIZAtPdxB7bc92bgtmtmJQGkq8bDVYxxqJx1IGikc0+Hn28qqHewdSTPSuNVTBwx9dMY1bZumxRg==}
     engines: {node: '>=20'}
 
   '@standard-schema/spec@1.1.0':
@@ -2312,7 +2312,7 @@ snapshots:
 
   '@sindresorhus/is@4.6.0': {}
 
-  '@ssojet/server-js@0.2.0':
+  '@ssojet/server-js@0.3.0':
     dependencies:
       jose: 6.3.1
 
