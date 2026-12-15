@@ -142,6 +142,9 @@ export function createMockManagement() {
       const domains = Array.isArray(data.domains) ? data.domains : []
       if (!name || domains.length === 0) return err(400, 'invalid_request_body', 807)
       if (state.tenants.some((t) => t.name === name)) return err(409, 'tenant_already_exists', 4001)
+      if (state.tenants.some((t) => t.domains.some((d) => domains.includes(d)))) {
+        return err(409, 'tenant_domain_already_exists', 4009)
+      }
       const t = {
         id: newId(),
         name,
