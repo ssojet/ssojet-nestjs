@@ -56,7 +56,7 @@ export class SSOJetRoutesMiddleware implements NestMiddleware {
   ) {
     this.appOrigin = new URL(ssojet.client.config.appBaseUrl).origin
     this.allowGetLogout = options.logout?.allowGet ?? true
-    this.warnOnGetLogout = options.logout?.warnOnGet ?? true
+    this.warnOnGetLogout = options.logout?.warnOnGet ?? false
     this.trustedOrigins = parseTrustedOrigins(options.logout?.trustedOrigins)
   }
 
@@ -121,8 +121,8 @@ export class SSOJetRoutesMiddleware implements NestMiddleware {
   /**
    * While `logout.allowGet` is true (the default), every method behaves as in
    * earlier releases: POST included, with a 302 and no origin check, because
-   * GET leaves logout open to other sites anyway. GET and HEAD also print a
-   * one-time deprecation warning.
+   * GET leaves logout open to other sites anyway. With `logout.warnOnGet`,
+   * GET and HEAD also print a one-time deprecation warning.
    *
    * With `allowGet: false`, GET and HEAD answer 405 and POST becomes the
    * origin-checked logout (see logout.ts). Other methods keep their previous

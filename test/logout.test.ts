@@ -416,8 +416,17 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
       expect(warn).not.toHaveBeenCalled()
     })
 
-    it('warns once per process, with no user data', async () => {
+    it('prints nothing by default', async () => {
       app = await createApp(adapter)
+      const b = new Browser(app)
+      await b.login(idp)
+      const res = await b.get('/auth/logout')
+      expect(res.status).toBe(302)
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('warns once per process with warnOnGet: true, with no user data', async () => {
+      app = await createApp(adapter, { logout: { warnOnGet: true } })
       const b = new Browser(app)
       await b.login(idp)
       await b.get('/auth/logout?returnTo=%2Fsecret-path')
@@ -432,7 +441,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
       expect(message).not.toContain('__ssojet_session')
     })
 
-    it('can be silenced with warnOnGet: false', async () => {
+    it('stays silent with warnOnGet: false', async () => {
       app = await createApp(adapter, { logout: { warnOnGet: false } })
       const res = await request(app.getHttpServer()).get('/auth/logout')
       expect(res.status).toBe(302)

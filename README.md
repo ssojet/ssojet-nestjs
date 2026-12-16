@@ -207,7 +207,7 @@ SSOJetModule.forRootAsync({
 | `globalGuard` | | `false` |
 | `env` | | `process.env` |
 | `logout.allowGet` | | `true`. Serve `GET /auth/logout`; when `false` it answers `405` with `Allow: POST` |
-| `logout.warnOnGet` | | `true`. Print a one-time deprecation warning when GET logout is used |
+| `logout.warnOnGet` | | `false`. Print a one-time deprecation warning when GET logout is used |
 | `logout.trustedOrigins` | | `[]`. Extra origins (e.g. `https://app.example.com`) allowed to `POST /auth/logout` once `allowGet` is `false`. Exact origins only, https unless localhost; checked at startup |
 
 ## Logout
@@ -236,13 +236,13 @@ Browsers set these headers and page scripts cannot forge them. Behind a proxy, `
 
 ### GET logout is deprecated
 
-`GET /auth/logout` still works exactly as before, so existing `<a href="/auth/logout">` links keep working. It is deprecated because any other site can log your users out with it (for example with an `<img>` tag). The first GET logout in a process prints one `console.warn`.
+`GET /auth/logout` still works exactly as before, so existing `<a href="/auth/logout">` links keep working. It is deprecated because any other site can log your users out with it (for example with an `<img>` tag). Set `logout: { warnOnGet: true }` to have the first GET logout in a process print one `console.warn` as a reminder to migrate. It is off by default, so your log output does not change.
 
 ```ts
 SSOJetModule.forRoot({
   logout: {
     allowGet: false, // GET /auth/logout answers 405 with `Allow: POST`
-    // warnOnGet: false, // or keep GET and silence the warning
+    // warnOnGet: true, // or keep GET and print a one-time reminder
   },
 })
 ```

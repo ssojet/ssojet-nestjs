@@ -160,7 +160,7 @@ export function warnGetLogoutOnce(): void {
     '[@ssojet/nestjs] GET /auth/logout is deprecated and will be disabled by default in the ' +
       'next major version. Log out with a POST form instead, then set ' +
       '`logout: { allowGet: false }` in SSOJetModule options. ' +
-      'To hide this message set `logout: { warnOnGet: false }`.',
+      'To hide this message remove `logout: { warnOnGet: true }`.',
   )
 }
 

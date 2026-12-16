@@ -57,7 +57,8 @@ export interface SSOJetLogoutOptions {
   allowGet?: boolean
   /**
    * Print a one-time deprecation warning (per process) the first time
-   * `GET /auth/logout` is used. Defaults to `true`. Set `false` to silence it.
+   * `GET /auth/logout` is used. Defaults to `false`, so log output is
+   * unchanged for existing apps. Set `true` to be reminded to migrate.
    */
   warnOnGet?: boolean
   /**
