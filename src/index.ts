@@ -20,6 +20,7 @@ export { SSOJetTenantAdminGuard } from './tenant-admin.guard.js'
 export type {
   SessionResponse,
   SSOJetAuthState,
+  SSOJetLogoutOptions,
   SSOJetModuleAsyncOptions,
   SSOJetModuleOptions,
 } from './types.js'

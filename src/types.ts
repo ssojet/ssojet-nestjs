@@ -36,6 +36,28 @@ export interface SSOJetModuleOptions {
   management?: { clientId?: string; clientSecret?: string; apiUrl?: string }
   /** Where unset fields are read from. Default `process.env`. */
   env?: Record<string, string | undefined>
+  /** How `/auth/logout` may be called. See {@link SSOJetLogoutOptions}. */
+  logout?: SSOJetLogoutOptions
+}
+
+/**
+ * Options for `/auth/logout`. `POST /auth/logout` is always served and only
+ * accepts same-origin requests.
+ */
+export interface SSOJetLogoutOptions {
+  /**
+   * Serve `GET /auth/logout` as well. Defaults to `true` so existing logout
+   * links keep working. A GET logout can be triggered by another site (for
+   * example with an `<img>` tag), so set this to `false` once the app logs out
+   * with a POST form; GET then answers `405` with `Allow: POST`.
+   * The next major version will default this to `false`.
+   */
+  allowGet?: boolean
+  /**
+   * Print a one-time deprecation warning (per process) the first time
+   * `GET /auth/logout` is used. Defaults to `true`. Set `false` to silence it.
+   */
+  warnOnGet?: boolean
 }
 
 export interface SSOJetModuleAsyncOptions extends Pick<ModuleMetadata, 'imports'> {
