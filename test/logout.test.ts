@@ -1,16 +1,19 @@
 import type { IncomingMessage } from 'node:http'
 import { PassThrough } from 'node:stream'
-import type { INestApplication } from '@nestjs/common'
+import { type INestApplication, Module } from '@nestjs/common'
+import { NestFactory } from '@nestjs/core'
 import { clearDiscoveryCache, clearJwksCache } from '@ssojet/server-js'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SSOJetModule } from '../src/index.js'
 import {
   BodyTooLargeError,
-  isSameOriginRequest,
+  isAllowedLogoutRequest,
+  parseTrustedOrigins,
   readLimitedBody,
   resetGetLogoutWarning,
 } from '../src/logout.js'
-import { type Adapter, APP, Browser, createApp } from './fixtures/app.js'
+import { type Adapter, APP, Browser, baseOptions, createApp } from './fixtures/app.js'
 import { installMockIdp, type MockIdp } from './fixtures/idp.js'
 
 let idp: MockIdp
@@ -39,7 +42,7 @@ const sessionCleared = (res: { headers: Record<string, unknown> }) =>
 
 const cookieOf = (b: Browser) => [...b.cookies].map(([k, v]) => `${k}=${v}`).join('; ')
 
-describe('isSameOriginRequest', () => {
+describe('isAllowedLogoutRequest', () => {
   const origin = 'https://myapp.com'
   it.each([
     [{ 'sec-fetch-site': 'same-origin' }, true],
@@ -59,7 +62,79 @@ describe('isSameOriginRequest', () => {
     [{ origin: [origin, origin] }, false],
     [{}, false],
   ])('%j -> %s', (headers, expected) => {
-    expect(isSameOriginRequest(headers, origin)).toBe(expected)
+    expect(isAllowedLogoutRequest(headers, origin)).toBe(expected)
+  })
+
+  const spa = 'https://app.example.com'
+  const trusted = new Set([spa])
+  it.each([
+    [{ 'sec-fetch-site': 'cross-site', origin: spa }, true],
+    [{ 'sec-fetch-site': 'same-site', origin: spa }, true],
+    [{ 'sec-fetch-site': 'cross-site', origin: 'https://evil.com' }, false],
+    [{ 'sec-fetch-site': 'cross-site' }, false],
+    [{ 'sec-fetch-site': 'cross-site', origin: 'null' }, false],
+    [{ 'sec-fetch-site': 'same-origin' }, true],
+    [{ origin: spa }, true],
+    [{ origin }, true],
+    [{ origin: 'https://evil.com' }, false],
+    [{ referer: `${spa}/account` }, true],
+    [{ referer: 'https://evil.com/' }, false],
+    [{}, false],
+  ])('with trusted origins: %j -> %s', (headers, expected) => {
+    expect(isAllowedLogoutRequest(headers, origin, trusted)).toBe(expected)
+  })
+})
+
+describe('parseTrustedOrigins', () => {
+  it('fails the app at startup on an invalid entry (forRoot and forRootAsync)', async () => {
+    const logout = { trustedOrigins: ['https://app.example.com/'] }
+    @Module({ imports: [SSOJetModule.forRoot({ ...baseOptions, logout })] })
+    class Sync {}
+    @Module({
+      imports: [SSOJetModule.forRootAsync({ useFactory: () => ({ ...baseOptions, logout }) })],
+    })
+    class Async {}
+    for (const mod of [Sync, Async]) {
+      await expect(NestFactory.create(mod, { logger: false, abortOnError: false })).rejects.toThrow(
+        'logout.trustedOrigins: "https://app.example.com/" is not an origin',
+      )
+    }
+  })
+
+  it('accepts https origins and http on localhost', () => {
+    expect([
+      ...parseTrustedOrigins([
+        'https://app.example.com',
+        'https://app.example.com:8443',
+        'http://localhost:5173',
+        'http://127.0.0.1:3000',
+        'http://[::1]:8080',
+      ]),
+    ]).toEqual([
+      'https://app.example.com',
+      'https://app.example.com:8443',
+      'http://localhost:5173',
+      'http://127.0.0.1:3000',
+      'http://[::1]:8080',
+    ])
+    expect(parseTrustedOrigins(undefined).size).toBe(0)
+  })
+
+  it.each([
+    'https://app.example.com/',
+    'https://app.example.com/path',
+    'https://app.example.com?x=1',
+    'https://user@app.example.com',
+    'http://app.example.com',
+    'HTTPS://APP.EXAMPLE.COM',
+    'app.example.com',
+    'not a url',
+    '',
+    '*',
+  ])('rejects %j with a ConfigError naming it', (entry) => {
+    expect(() => parseTrustedOrigins(['https://ok.example.com', entry])).toThrow(
+      `logout.trustedOrigins: "${entry}" is not an origin`,
+    )
   })
 })
 
@@ -101,15 +176,53 @@ describe('readLimitedBody', () => {
   })
 })
 
+const STRICT = { logout: { allowGet: false } }
+const SPA = 'https://app.example.com'
+
 describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
-  describe('POST /auth/logout', () => {
+  describe('POST /auth/logout with default options', () => {
+    it.each([
+      ['a cross-origin POST', { Origin: 'https://evil.com', 'Sec-Fetch-Site': 'cross-site' }],
+      ['a header-less POST', {}],
+    ])(
+      'backward compatibility: %s logs out exactly as before (302, query returnTo)',
+      async (_n, headers) => {
+        app = await createApp(adapter)
+        const b = new Browser(app)
+        await b.login(idp)
+        const res = await request(app.getHttpServer())
+          .post('/auth/logout?returnTo=%2Fbye')
+          .set(headers)
+          .set('Cookie', cookieOf(b))
+          .type('form')
+          .send('returnTo=%2Fform-ignored')
+        expect(res.status).toBe(302)
+        expect(res.headers.location).toBe(`${APP}/bye`)
+        expect(res.headers['cache-control']).toBe('no-store')
+        expect(res.headers.allow).toBeUndefined()
+        expect(sessionCleared(res)).toBe(true)
+        expect(setCookies(res).some((c) => c.startsWith('__ssojet_tx=;'))).toBe(true)
+        expect(res.text).toBe('')
+        expect(warn).not.toHaveBeenCalled()
+      },
+    )
+
+    it('backward compatibility: a JSON POST logs out with a 302', async () => {
+      app = await createApp(adapter)
+      const res = await request(app.getHttpServer()).post('/auth/logout').send({ a: 1 })
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe(`${APP}/`)
+    })
+  })
+
+  describe('POST /auth/logout with allowGet: false', () => {
     it.each([
       ['Sec-Fetch-Site: same-origin', { 'Sec-Fetch-Site': 'same-origin' }],
       ['Sec-Fetch-Site: none', { 'Sec-Fetch-Site': 'none' }],
       ['a same-origin Origin', { Origin: APP }],
       ['a same-origin Referer', { Referer: `${APP}/account` }],
     ])('logs out and redirects 303 with %s', async (_name, headers) => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const b = new Browser(app)
       await b.login(idp)
       const res = await request(app.getHttpServer())
@@ -131,7 +244,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
       ['a cross-site Referer', { Referer: 'https://evil.com/page' }],
       ['no origin headers', {}],
     ])('refuses %s with 403 and leaves the session alone', async (_name, headers) => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const b = new Browser(app)
       await b.login(idp)
       const res = await request(app.getHttpServer())
@@ -148,7 +261,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     })
 
     it('reads returnTo from a urlencoded form field', async () => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const res = await request(app.getHttpServer())
         .post('/auth/logout')
         .set('Origin', APP)
@@ -159,7 +272,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     })
 
     it('reads returnTo from the query string', async () => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const res = await request(app.getHttpServer())
         .post('/auth/logout?returnTo=%2Fgoodbye')
         .set('Origin', APP)
@@ -167,7 +280,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     })
 
     it('prefers the form field over the query string', async () => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const res = await request(app.getHttpServer())
         .post('/auth/logout?returnTo=%2Fquery')
         .set('Origin', APP)
@@ -179,7 +292,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     it.each(['https://evil.com', '//evil.com', '/\\evil.com', 'javascript:alert(1)'])(
       'collapses a hostile returnTo (%s) to /',
       async (returnTo) => {
-        app = await createApp(adapter)
+        app = await createApp(adapter, STRICT)
         const form = await request(app.getHttpServer())
           .post('/auth/logout')
           .set('Origin', APP)
@@ -196,7 +309,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     )
 
     it('accepts an empty body and a non-form body', async () => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const empty = await request(app.getHttpServer()).post('/auth/logout').set('Origin', APP)
       expect(empty.status).toBe(303)
       const json = await request(app.getHttpServer())
@@ -208,7 +321,7 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     })
 
     it('caps the form body it reads itself at 4 KB', async () => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       const res = await request(app.getHttpServer())
         .post('/auth/logout')
         .set('Origin', APP)
@@ -225,14 +338,8 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
       }
     })
 
-    it('is served when GET logout is disabled', async () => {
-      app = await createApp(adapter, { logout: { allowGet: false } })
-      const res = await request(app.getHttpServer()).post('/auth/logout').set('Origin', APP)
-      expect(res.status).toBe(303)
-    })
-
     it('works with a global prefix that excludes the auth routes', async () => {
-      app = await createApp(adapter, {}, (a) =>
+      app = await createApp(adapter, STRICT, (a) =>
         a.setGlobalPrefix('api', {
           exclude: ['auth/login', 'auth/callback', 'auth/logout', 'auth/session'],
         }),
@@ -242,9 +349,46 @@ describe.each<Adapter>(['express', 'fastify'])('%s', (adapter) => {
     })
 
     it('does not print the GET deprecation warning', async () => {
-      app = await createApp(adapter)
+      app = await createApp(adapter, STRICT)
       await request(app.getHttpServer()).post('/auth/logout').set('Origin', APP)
       expect(warn).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['Sec-Fetch-Site: cross-site', { Origin: SPA, 'Sec-Fetch-Site': 'cross-site' }],
+      ['Sec-Fetch-Site: same-site', { Origin: SPA, 'Sec-Fetch-Site': 'same-site' }],
+      ['Origin only', { Origin: SPA }],
+      ['Referer only', { Referer: `${SPA}/account` }],
+    ])('accepts a trusted origin with %s', async (_name, headers) => {
+      app = await createApp(adapter, { logout: { allowGet: false, trustedOrigins: [SPA] } })
+      const b = new Browser(app)
+      await b.login(idp)
+      const res = await request(app.getHttpServer())
+        .post('/auth/logout')
+        .set(headers)
+        .set('Cookie', cookieOf(b))
+      expect(res.status).toBe(303)
+      expect(sessionCleared(res)).toBe(true)
+    })
+
+    it.each([
+      [
+        'an untrusted cross-site Origin',
+        { Origin: 'https://evil.com', 'Sec-Fetch-Site': 'cross-site' },
+      ],
+      ['cross-site without Origin', { 'Sec-Fetch-Site': 'cross-site' }],
+      ['an untrusted Origin', { Origin: 'https://evil.com' }],
+    ])('refuses %s even with trusted origins set', async (_name, headers) => {
+      app = await createApp(adapter, { logout: { allowGet: false, trustedOrigins: [SPA] } })
+      const b = new Browser(app)
+      await b.login(idp)
+      const res = await request(app.getHttpServer())
+        .post('/auth/logout')
+        .set(headers)
+        .set('Cookie', cookieOf(b))
+      expect(res.status).toBe(403)
+      expect(setCookies(res)).toHaveLength(0)
+      expect((await b.get('/auth/session')).body.isAuthenticated).toBe(true)
     })
   })
 
