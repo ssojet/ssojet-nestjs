@@ -41,8 +41,10 @@ export interface SSOJetModuleOptions {
 }
 
 /**
- * Options for `/auth/logout`. `POST /auth/logout` is always served and only
- * accepts same-origin requests.
+ * Options for `/auth/logout`. While `allowGet` is true (the default) the route
+ * behaves exactly as in earlier releases for every method. With
+ * `allowGet: false`, GET answers 405 and `POST /auth/logout` only accepts
+ * requests from the app's own origin or from `trustedOrigins`.
  */
 export interface SSOJetLogoutOptions {
   /**
@@ -58,6 +60,13 @@ export interface SSOJetLogoutOptions {
    * `GET /auth/logout` is used. Defaults to `true`. Set `false` to silence it.
    */
   warnOnGet?: boolean
+  /**
+   * Extra origins allowed to POST `/auth/logout` once `allowGet` is false,
+   * for example a browser app on another origin: `['https://app.example.com']`.
+   * Exact origins only (`scheme://host[:port]`, no path or trailing slash),
+   * https unless the host is localhost. Checked at startup.
+   */
+  trustedOrigins?: string[]
 }
 
 export interface SSOJetModuleAsyncOptions extends Pick<ModuleMetadata, 'imports'> {

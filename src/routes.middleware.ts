@@ -19,9 +19,10 @@ import {
 import { appendSetCookie, parseCookies, requestUrl, sendJson, sendRedirect } from './http.js'
 import {
   BodyTooLargeError,
+  isAllowedLogoutRequest,
   isFormContentType,
-  isSameOriginRequest,
   MAX_LOGOUT_BODY_BYTES,
+  parseTrustedOrigins,
   readLimitedBody,
   returnToFromForm,
   warnGetLogoutOnce,
@@ -46,6 +47,7 @@ export class SSOJetRoutesMiddleware implements NestMiddleware {
   private readonly appOrigin: string
   private readonly allowGetLogout: boolean
   private readonly warnOnGetLogout: boolean
+  private readonly trustedOrigins: Set<string>
 
   constructor(
     @Inject(SSOJetService) private readonly ssojet: SSOJetService,
@@ -55,6 +57,7 @@ export class SSOJetRoutesMiddleware implements NestMiddleware {
     this.appOrigin = new URL(ssojet.client.config.appBaseUrl).origin
     this.allowGetLogout = options.logout?.allowGet ?? true
     this.warnOnGetLogout = options.logout?.warnOnGet ?? true
+    this.trustedOrigins = parseTrustedOrigins(options.logout?.trustedOrigins)
   }
 
   async use(req: IncomingMessage, res: ServerResponse, next: Next): Promise<void> {
@@ -116,13 +119,17 @@ export class SSOJetRoutesMiddleware implements NestMiddleware {
   }
 
   /**
-   * POST is the supported logout and is same-origin only (see logout.ts).
-   * GET and HEAD are deprecated: served unless `logout.allowGet` is false,
-   * with a one-time warning. Other methods keep their previous behaviour
-   * (a browser cannot send them cross-site without a CORS preflight).
+   * While `logout.allowGet` is true (the default), every method behaves as in
+   * earlier releases: POST included, with a 302 and no origin check, because
+   * GET leaves logout open to other sites anyway. GET and HEAD also print a
+   * one-time deprecation warning.
+   *
+   * With `allowGet: false`, GET and HEAD answer 405 and POST becomes the
+   * origin-checked logout (see logout.ts). Other methods keep their previous
+   * behaviour (a browser cannot send them cross-site without a CORS preflight).
    */
   private async routeLogout(req: IncomingMessage, url: URL, res: ServerResponse): Promise<void> {
-    if (req.method === 'POST') return this.postLogout(req, url, res)
+    if (req.method === 'POST' && !this.allowGetLogout) return this.postLogout(req, url, res)
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (!this.allowGetLogout) {
         res.setHeader('allow', 'POST')
@@ -140,7 +147,7 @@ export class SSOJetRoutesMiddleware implements NestMiddleware {
    */
   private async postLogout(req: IncomingMessage, url: URL, res: ServerResponse): Promise<void> {
     res.setHeader('cache-control', 'no-store')
-    if (!isSameOriginRequest(req.headers, this.appOrigin)) {
+    if (!isAllowedLogoutRequest(req.headers, this.appOrigin, this.trustedOrigins)) {
       return sendJson(res, 403, { error: 'forbidden' })
     }
     let returnTo: string | null | undefined

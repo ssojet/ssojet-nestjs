@@ -7,16 +7,24 @@
  *
  * 1. `Sec-Fetch-Site`, set by the browser and not settable by page script.
  *    `same-origin` (a form on this app) and `none` (typed or bookmarked by the
- *    user) are accepted. Any other value (`same-site`, `cross-site`) is refused.
+ *    user) are accepted. Any other value (`same-site`, `cross-site`) is
+ *    accepted only when `Origin` is one of `logout.trustedOrigins`.
  * 2. Otherwise `Origin`, which must equal the origin of the configured app base
- *    URL. `Origin: null` (sandboxed frames, some redirects) is refused.
- * 3. Only when both are absent (older browsers), `Referer` must be same-origin.
+ *    URL or a trusted origin. `Origin: null` (sandboxed frames, some
+ *    redirects) is refused.
+ * 3. Only when both are absent (older browsers), `Referer` must be on the app
+ *    origin or a trusted origin.
  * 4. Anything else is refused with 403 and the session is left untouched.
+ *
+ * The check applies only once `logout.allowGet` is false. While GET logout is
+ * open, a cross-site page can log users out with it anyway, so POST keeps the
+ * unchecked behaviour of earlier releases.
  *
  * A logout needs no token or JSON body, so a plain HTML form works.
  */
 
 import type { IncomingMessage } from 'node:http'
+import { ConfigError } from '@ssojet/server-js'
 
 /** Largest form body read when looking for `returnTo`. Larger bodies get 413. */
 export const MAX_LOGOUT_BODY_BYTES = 4096
@@ -80,25 +88,61 @@ function originOf(value: string): string | undefined {
   }
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
 /**
- * True when the request comes from the app's own origin. `appOrigin` is the
- * origin of the configured `appBaseUrl`.
+ * Validates `logout.trustedOrigins` at startup. Each entry must be exactly an
+ * origin (`scheme://host[:port]`, no path, trailing slash, query or userinfo),
+ * over https unless the host is a loopback name. Throws ConfigError naming
+ * the first bad entry.
  */
-export function isSameOriginRequest(
+export function parseTrustedOrigins(list: readonly string[] | undefined): Set<string> {
+  const trusted = new Set<string>()
+  for (const entry of list ?? []) {
+    let url: URL | undefined
+    try {
+      url = new URL(entry)
+    } catch {
+      url = undefined
+    }
+    const ok =
+      url !== undefined &&
+      url.origin === entry &&
+      (url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)))
+    if (!ok) {
+      throw new ConfigError(
+        `logout.trustedOrigins: "${entry}" is not an origin (expected scheme://host[:port], https unless localhost)`,
+      )
+    }
+    trusted.add(entry)
+  }
+  return trusted
+}
+
+/**
+ * True when a POST logout may proceed: it comes from the app's own origin
+ * (`appOrigin`, from `appBaseUrl`) or from one of `trusted`.
+ */
+export function isAllowedLogoutRequest(
   headers: Record<string, HeaderValue>,
   appOrigin: string,
+  trusted: ReadonlySet<string> = new Set(),
 ): boolean {
+  const allowed = (o: string | undefined) => o !== undefined && (o === appOrigin || trusted.has(o))
+  const rawOrigin = single(headers.origin)
+  // Compared in serialized form, so `https://myapp.com:443` equals `https://myapp.com`.
+  const origin = rawOrigin === undefined || rawOrigin === 'null' ? undefined : originOf(rawOrigin)
   const fetchSite = single(headers['sec-fetch-site'])
   if (fetchSite !== undefined) {
-    return fetchSite === 'same-origin' || fetchSite === 'none'
+    if (fetchSite === 'same-origin' || fetchSite === 'none') return true
+    return origin !== undefined && trusted.has(origin)
   }
-  const origin = single(headers.origin)
-  if (origin !== undefined) {
-    return origin !== 'null' && originOf(origin) === appOrigin
+  if (rawOrigin !== undefined) {
+    return allowed(origin)
   }
   const referer = single(headers.referer)
   if (referer !== undefined) {
-    return originOf(referer) === appOrigin
+    return allowed(originOf(referer))
   }
   return false
 }
