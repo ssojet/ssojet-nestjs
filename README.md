@@ -64,7 +64,8 @@ That's it. The module serves:
 |---|---|
 | `GET /auth/login` | Starts login. Optional `returnTo` (a path on your app), `connection_id`, `login_hint` |
 | `GET /auth/callback` | Finishes login, sets the session cookie, returns to `returnTo` |
-| `GET /auth/logout` | Ends the session. Optional `returnTo` |
+| `POST /auth/logout` | Ends the session, `303` redirect. Same-origin only. Optional `returnTo` (form field or query). See [Logout](#logout) |
+| `GET /auth/logout` | **Deprecated.** Ends the session, `302` redirect. Optional `returnTo`. On by default; turn off with `logout: { allowGet: false }` |
 | `GET /auth/session` | `{ isAuthenticated, user, expiresAt }` for browser apps. Never a token |
 
 ### Send users to their company's identity provider
@@ -205,6 +206,52 @@ SSOJetModule.forRootAsync({
 | `clockToleranceSec` | | `60` |
 | `globalGuard` | | `false` |
 | `env` | | `process.env` |
+| `logout.allowGet` | | `true`. Serve `GET /auth/logout`; when `false` it answers `405` with `Allow: POST` |
+| `logout.warnOnGet` | | `true`. Print a one-time deprecation warning when GET logout is used |
+
+## Logout
+
+Log out with a POST form:
+
+```html
+<form method="post" action="/auth/logout">
+  <input type="hidden" name="returnTo" value="/goodbye" />
+  <button type="submit">Log out</button>
+</form>
+```
+
+`POST /auth/logout` answers `303 See Other` with the same redirect the GET route gives. `returnTo` is read from the form field, else from the query string, and goes through the same open-redirect check as login. No JSON or token is needed. On the Express platform Nest's own body parser reads the form; on Fastify the module reads it and refuses bodies over 4 KB with `413`.
+
+**Cross-site request protection.** The POST route only accepts requests from your own origin, using standard origin verification (OWASP CSRF Prevention Cheat Sheet, "Fetch Metadata" and "Verifying Origin With Standard Headers"):
+
+1. `Sec-Fetch-Site: same-origin` or `none` is accepted; any other value is refused.
+2. Without it, `Origin` must equal the origin of `APP_BASE_URL`.
+3. With neither header, `Referer` must be on the origin of `APP_BASE_URL`.
+4. Otherwise the answer is `403` and the session is left alone.
+
+Browsers set these headers and page scripts cannot forge them. Behind a proxy, `APP_BASE_URL` must be the public URL users see. A browser app on another origin (see [With a browser app](#with-a-browser-app)) cannot POST to logout; send the window to a page on the NestJS origin that holds the form, or keep using GET for now.
+
+### GET logout is deprecated
+
+`GET /auth/logout` still works exactly as before, so existing `<a href="/auth/logout">` links keep working. It is deprecated because any other site can log your users out with it (for example with an `<img>` tag). The first GET logout in a process prints one `console.warn`.
+
+```ts
+SSOJetModule.forRoot({
+  logout: {
+    allowGet: false, // GET /auth/logout answers 405 with `Allow: POST`
+    // warnOnGet: false, // or keep GET and silence the warning
+  },
+})
+```
+
+**Migrating.** Replace logout links with the form above, then set `logout: { allowGet: false }`. The next major version will default `allowGet` to `false`. Until then a deprecated link keeps working:
+
+```html
+<!-- Deprecated: works while logout.allowGet is true (the default in 0.x). -->
+<a href="/auth/logout">Log out</a>
+```
+
+Earlier versions answered any method on `/auth/logout`. `POST` is now checked for same origin as above; other methods besides `GET`, `HEAD` and `POST` behave as before.
 
 ## Global prefix
 
@@ -232,6 +279,7 @@ Never use `origin: true` or `'*'` with credentials: any website could then read 
 
 - **Tokens never reach the browser.** Access, refresh and ID tokens are encrypted (AES-GCM) inside an `httpOnly`, `SameSite=Lax` cookie, `Secure` when `APP_BASE_URL` is https. Large sessions are split across several cookies.
 - **Login CSRF and replay are refused.** The callback requires the `state` and the transaction cookie set at login; each authorization code works once.
+- **Logout CSRF is refused on POST.** `POST /auth/logout` only accepts same-origin requests (see [Logout](#logout)). The deprecated `GET /auth/logout` can be switched off with `logout: { allowGet: false }`.
 - **No open redirects.** `returnTo` must be a path on your app; anything else lands on `/`.
 - **Identity-provider error text is never echoed** back to the browser.
 - **A tampered, expired or other-key cookie** is treated as signed out.
