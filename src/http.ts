@@ -65,8 +65,8 @@ export function setHeader(res: unknown, name: string, value: string): void {
   ;(res as ServerResponse).setHeader(name, value)
 }
 
-export function sendRedirect(res: ServerResponse, location: string): void {
-  res.statusCode = 302
+export function sendRedirect(res: ServerResponse, location: string, status = 302): void {
+  res.statusCode = status
   res.setHeader('location', location)
   res.setHeader('cache-control', 'no-store')
   res.end()

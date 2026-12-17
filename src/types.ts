@@ -36,6 +36,38 @@ export interface SSOJetModuleOptions {
   management?: { clientId?: string; clientSecret?: string; apiUrl?: string }
   /** Where unset fields are read from. Default `process.env`. */
   env?: Record<string, string | undefined>
+  /** How `/auth/logout` may be called. See {@link SSOJetLogoutOptions}. */
+  logout?: SSOJetLogoutOptions
+}
+
+/**
+ * Options for `/auth/logout`. While `allowGet` is true (the default) the route
+ * behaves exactly as in earlier releases for every method. With
+ * `allowGet: false`, GET answers 405 and `POST /auth/logout` only accepts
+ * requests from the app's own origin or from `trustedOrigins`.
+ */
+export interface SSOJetLogoutOptions {
+  /**
+   * Serve `GET /auth/logout` as well. Defaults to `true` so existing logout
+   * links keep working. A GET logout can be triggered by another site (for
+   * example with an `<img>` tag), so set this to `false` once the app logs out
+   * with a POST form; GET then answers `405` with `Allow: POST`.
+   * The next major version will default this to `false`.
+   */
+  allowGet?: boolean
+  /**
+   * Print a one-time deprecation warning (per process) the first time
+   * `GET /auth/logout` is used. Defaults to `false`, so log output is
+   * unchanged for existing apps. Set `true` to be reminded to migrate.
+   */
+  warnOnGet?: boolean
+  /**
+   * Extra origins allowed to POST `/auth/logout` once `allowGet` is false,
+   * for example a browser app on another origin: `['https://app.example.com']`.
+   * Exact origins only (`scheme://host[:port]`, no path or trailing slash),
+   * https unless the host is localhost. Checked at startup.
+   */
+  trustedOrigins?: string[]
 }
 
 export interface SSOJetModuleAsyncOptions extends Pick<ModuleMetadata, 'imports'> {
