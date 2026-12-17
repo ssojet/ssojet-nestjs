@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/ssojet/ssojet-nestjs/compare/nestjs-v0.2.0...nestjs-v0.3.0) (2026-12-17)
+
+
+### Features
+
+* POST /auth/logout with an origin check; GET unchanged by default ([#6](https://github.com/ssojet/ssojet-nestjs/issues/6)) ([d614b2b](https://github.com/ssojet/ssojet-nestjs/commit/d614b2b6f9891f42a8b5e634daa6e864ca6be279))
+
 ## [0.2.0](https://github.com/ssojet/ssojet-nestjs/compare/nestjs-v0.1.0...nestjs-v0.2.0) (2026-12-15)
 
 
