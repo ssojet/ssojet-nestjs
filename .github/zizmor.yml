@@ -1,0 +1,6 @@
+rules:
+  adhoc-packages:
+    ignore:
+      # CI swaps in other NestJS versions to test the supported peer range. It
+      # runs with a read-only token and no secrets, and never feeds a release.
+      - ci.yml
